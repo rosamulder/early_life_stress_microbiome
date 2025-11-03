@@ -1,0 +1,139 @@
+#########################################################################################
+### ELS - microbiome              ###### Beta diversity per stressor incl antibiotics ###
+#########################################################################################
+
+
+################
+###Set directory
+################
+setwd("")
+
+
+################
+###Load packages
+################
+library(rlang)
+library(vegan)
+library(foreach)
+library(zCompositions)
+library(microbiome)
+library(mice)
+library(miceadds)    
+library(parallel)   
+
+
+############
+###Load data
+############
+load(file="els_microbiome_pheno_imputed_230315.RData")   # pheno_subvars_imp
+
+#genera
+load(file="micro_genera_clr_230105.RData")               # micro_genera.clr 
+
+
+load(file="elsmicrobiome_pheno_selected_230315.RData")   #pheno_sel
+
+
+
+########################
+###Select and match data
+########################
+# merge
+pheno_imp.list <- datlist_create(pheno_subvars_imp)
+
+#improve data
+pheno_imp.list <- lapply(pheno_imp.list, function(x){
+  x <- x[x$elsmicrobiome_present=="yes",]
+  x <- merge(x, micro_genera.clr, by.x="IDC", by.y="row.names", all.x=TRUE)
+  x
+})
+
+#put it back
+pheno_subvars_imp_sel <- datlist2mids(pheno_imp.list) 
+
+#select to check
+imp30_sel     <- complete(pheno_subvars_imp_sel,30)   #get the 30th imputation
+
+nrow(imp30_sel)
+
+
+
+
+
+
+micro_genera.clr <- micro_genera.clr[rownames(micro_genera.clr)%in%imp30_sel$IDC,]
+
+#check
+dim(micro_genera.clr)
+
+
+# should be the number of participants in selected pheno set
+identical(rownames(micro_genera.clr), imp30_sel$IDC)
+
+#order
+micro_genera.clr <- micro_genera.clr[match(imp30_sel$IDC, rownames(micro_genera.clr)),]
+
+#check again
+identical(rownames(micro_genera.clr), imp30_sel$IDC)
+
+
+
+
+# The species that remained after filtering were put in a variable for looping through the columns
+species_filtered_vars <- colnames(micro_genera.clr)
+
+
+###############################################################
+### CHOOSE TABLE                                            ###
+### different analyses and tables are manually chosen here  ###
+###############################################################
+
+
+### MODEL 1
+# SPECIES LEVEL
+analysis_label <- "species" # to be used in filename
+OTUtable.clr <- data.frame(pheno_imp.list[[1]][,species_filtered_vars]) # here I take out the OUT table of the filtered species
+
+
+
+
+###Set the function
+adonis_onimputed_M1_CR <- function(x){
+  
+  listx       <- complete(pheno_subvars_imp_sel, x)
+
+  TEMP_OTU <- OTUtable.clr
+  
+  # select and run model
+  fit <- adonis2(TEMP_OTU ~ sex_boy + AgeCollect + 
+                   C1 + C2 + C3 + C4 + C5 + 
+                   TimeInMail + DNAIsolationBatch + SeqBatch_2cat + Season_Production + AntibioticUse +
+                   scale(post_parental_risk) + scale(post_interpersonal_risk) + scale(post_direct_victimization) + 
+                   scale(post_life_events) + scale(post_contextual_risk),            # phenotype of interest is  LAST
+                 data = listx,
+                 permutations = 999, method = "euclidean")
+  
+  # collect fits in list
+  fit
+}
+
+
+
+
+###Run the function - CR
+FIT_LIST_M1_CR <- mclapply(1:length(pheno_imp.list), adonis_onimputed_M1_CR, mc.cores=5)
+
+#Save  - CR 
+filename_CR <- "beta_fit_list_genera_M1_CR_sc_sens_antibiotics_nornreads_230927.Rda"
+saveRDS(FIT_LIST_M1_CR, file = filename_CR)
+
+rm(FIT_LIST_M1_CR)
+
+
+
+
+
+
+
+
+
